@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wordle Art Generator</title>
+    <style>
+        body {
+            font-family: 'Clear Sans', 'Helvetica Neue', Arial, sans-serif;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #121213;
+            color: #ffffff;
+        }
+        h1 {
+            text-align: center;
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #818384;
+            margin-bottom: 30px;
+        }
+        .input-section {
+            margin-bottom: 30px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 12px;
+            font-size: 18px;
+            border: 2px solid #3a3a3c;
+            border-radius: 4px;
+            background-color: #121213;
+            color: #ffffff;
+            text-transform: uppercase;
+            box-sizing: border-box;
+        }
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #565758;
+        }
+        .grid {
+            display: grid;
+            grid-template-rows: repeat(6, 1fr);
+            gap: 5px;
+            margin-bottom: 30px;
+        }
+        .row {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 5px;
+        }
+        .cell {
+            aspect-ratio: 1;
+            border: 2px solid #3a3a3c;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+        .cell.grey {
+            background-color: #3a3a3c;
+            border-color: #3a3a3c;
+        }
+        .cell.yellow {
+            background-color: #b59f3b;
+            border-color: #b59f3b;
+        }
+        .cell.green {
+            background-color: #538d4e;
+            border-color: #538d4e;
+        }
+        .cell.yellow-green {
+            background: linear-gradient(135deg, #b59f3b 0%, #b59f3b 50%, #538d4e 50%, #538d4e 100%);
+            border-color: #818384;
+        }
+        .cell:hover {
+            transform: scale(1.05);
+        }
+        button {
+            width: 100%;
+            padding: 16px;
+            font-size: 18px;
+            font-weight: bold;
+            background-color: #538d4e;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        button:hover {
+            background-color: #6aaa64;
+        }
+        button:disabled {
+            background-color: #3a3a3c;
+            cursor: not-allowed;
+        }
+        .results {
+            margin-top: 30px;
+        }
+        .result-row {
+            background-color: #1a1a1b;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            border-left: 4px solid #538d4e;
+        }
+        .result-row.not-found {
+            border-left-color: #b59f3b;
+        }
+        .result-label {
+            font-weight: bold;
+            color: #818384;
+            margin-bottom: 5px;
+        }
+        .result-word {
+            font-size: 1.5rem;
+            font-weight: bold;
+            letter-spacing: 0.2em;
+        }
+        .error {
+            color: #ff4444;
+        }
+        .instructions {
+            background-color: #1a1a1b;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+            font-size: 14px;
+            color: #818384;
+        }
+        .instructions ol {
+            margin: 10px 0 0 20px;
+            padding: 0;
+        }
+        .instructions li {
+            margin-bottom: 5px;
+        }
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #818384;
+        }
+    </style>
+</head>
+<body>
+    <h1>🎨 Wordle Art</h1>
+    <p class="subtitle">Create art with Wordle patterns</p>
+    
+    <div class="instructions">
+        <strong>How to use:</strong>
+        <ol>
+            <li>Enter today's Wordle answer (the correct 5-letter word)</li>
+            <li>Left-click cells to cycle forward, right-click to cycle backward</li>
+            <li>Colors: Grey → Yellow → Green → Yellow/Green (either works)</li>
+            <li>Design your pattern (6 rows × 5 columns)</li>
+            <li>Click "Find Words" to get the words that create your art!</li>
+        </ol>
+    </div>
+
+    <div class="input-section">
+        <label for="target-word">Today's Wordle Answer:</label>
+        <input type="text" id="target-word" placeholder="Enter 5-letter word" maxlength="5">
+    </div>
+
+    <div class="grid" id="grid"></div>
+
+    <button id="solve-btn" onclick="solve()">Find Words 🔍</button>
+
+    <div class="results" id="results"></div>
+
+    <script>
+        // Word list will be loaded from words.txt
+        let WORD_LIST = [];
+
+        // Load word list on page load
+        fetch('words.txt')
+            .then(response => response.text())
+            .then(text => {
+                WORD_LIST = text.split('\n')
+                    .map(word => word.trim().toUpperCase())
+                    .filter(word => word.length === 5);
+                console.log(`Loaded ${WORD_LIST.length} words`);
+            })
+            .catch(error => {
+                console.error('Error loading word list:', error);
+                alert('Error loading word list. Make sure words.txt is in the same directory.');
+            });
+
+        // Calculate color pattern for a guess against target
+        function getColorPattern(guess, target) {
+            const result = ['grey', 'grey', 'grey', 'grey', 'grey'];
+            const targetList = target.split('');
+            const guessList = guess.split('');
+
+            // First pass: mark greens
+            for (let i = 0; i < 5; i++) {
+                if (guessList[i] === targetList[i]) {
+                    result[i] = 'green';
+                    targetList[i] = null;
+                    guessList[i] = null;
+                }
+            }
+
+            // Second pass: mark yellows
+            for (let i = 0; i < 5; i++) {
+                if (guessList[i] !== null) {
+                    const idx = targetList.indexOf(guessList[i]);
+                    if (idx !== -1) {
+                        result[i] = 'yellow';
+                        targetList[idx] = null;
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        // Find a word that produces the desired pattern
+        function findWordForPattern(targetWord, desiredPattern) {
+            for (const word of WORD_LIST) {
+                const pattern = getColorPattern(word, targetWord);
+                let match = true;
+                
+                for (let i = 0; i < 5; i++) {
+                    if (desiredPattern[i] === 'yellow-green') {
+                        if (pattern[i] !== 'yellow' && pattern[i] !== 'green') {
+                            match = false;
+                            break;
+                        }
+                    } else if (pattern[i] !== desiredPattern[i]) {
+                        match = false;
+                        break;
+                    }
+                }
+                
+                if (match) {
+                    return word;
+                }
+            }
+            return null;
+        }
+
+        // Initialize grid
+        const grid = document.getElementById('grid');
+        const colors = ['grey', 'yellow', 'green', 'yellow-green'];
+        const gridData = [];
+
+        for (let i = 0; i < 6; i++) {
+            const row = document.createElement('div');
+            row.className = 'row';
+            const rowData = [];
+            
+            for (let j = 0; j < 5; j++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell grey';
+                cell.dataset.row = i;
+                cell.dataset.col = j;
+                cell.dataset.colorIndex = 0;
+                
+                cell.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    const currentIndex = parseInt(this.dataset.colorIndex);
+                    const nextIndex = (currentIndex + 1) % colors.length;
+                    this.dataset.colorIndex = nextIndex;
+                    
+                    // Remove all color classes
+                    this.classList.remove('grey', 'yellow', 'green', 'yellow-green');
+                    
+                    // Add new color class
+                    this.classList.add(colors[nextIndex]);
+                });
+                
+                cell.addEventListener('contextmenu', function(e) {
+                    e.preventDefault();
+                    const currentIndex = parseInt(this.dataset.colorIndex);
+                    const prevIndex = (currentIndex - 1 + colors.length) % colors.length;
+                    this.dataset.colorIndex = prevIndex;
+                    
+                    // Remove all color classes
+                    this.classList.remove('grey', 'yellow', 'green', 'yellow-green');
+                    
+                    // Add new color class
+                    this.classList.add(colors[prevIndex]);
+                });
+                
+                row.appendChild(cell);
+                rowData.push(cell);
+            }
+            
+            grid.appendChild(row);
+            gridData.push(rowData);
+        }
+
+        function solve() {
+            const targetWord = document.getElementById('target-word').value.trim().toUpperCase();
+            
+            if (targetWord.length !== 5) {
+                alert('Please enter a valid 5-letter word');
+                return;
+            }
+
+            if (WORD_LIST.length === 0) {
+                alert('Word list not loaded yet. Please wait and try again.');
+                return;
+            }
+
+            // Collect grid data
+            const gridPattern = [];
+            for (let i = 0; i < 6; i++) {
+                const row = [];
+                for (let j = 0; j < 5; j++) {
+                    const cell = gridData[i][j];
+                    const colorIndex = parseInt(cell.dataset.colorIndex);
+                    const color = colors[colorIndex];
+                    row.push(color);
+                }
+                gridPattern.push(row);
+            }
+
+            // Disable button
+            const btn = document.getElementById('solve-btn');
+            btn.disabled = true;
+            btn.textContent = 'Finding words...';
+
+            // Use setTimeout to allow UI to update
+            setTimeout(() => {
+                const results = [];
+                
+                for (let rowIndex = 0; rowIndex < gridPattern.length; rowIndex++) {
+                    const row = gridPattern[rowIndex];
+                    const word = findWordForPattern(targetWord, row);
+                    
+                    if (word) {
+                        results.push({ row: rowIndex + 1, word: word });
+                    } else {
+                        results.push({ row: rowIndex + 1, word: null, error: 'No word found' });
+                    }
+                }
+
+                displayResults(results);
+                
+                btn.disabled = false;
+                btn.textContent = 'Find Words 🔍';
+            }, 10);
+        }
+
+        function displayResults(results) {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Your Wordle Art Words:</h2>';
+            
+            results.forEach(result => {
+                const div = document.createElement('div');
+                div.className = result.word ? 'result-row' : 'result-row not-found';
+                
+                const label = document.createElement('div');
+                label.className = 'result-label';
+                label.textContent = `Row ${result.row}:`;
+                
+                const word = document.createElement('div');
+                word.className = 'result-word';
+                
+                if (result.word) {
+                    word.textContent = result.word;
+                } else {
+                    word.innerHTML = '<span class="error">⚠️ No word found for this pattern</span>';
+                }
+                
+                div.appendChild(label);
+                div.appendChild(word);
+                resultsDiv.appendChild(div);
+            });
+        }
+    </script>
+</body>
+</html>
